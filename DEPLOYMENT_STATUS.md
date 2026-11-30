@@ -1,148 +1,210 @@
 # ZOYA GOODS — Deployment Status Report
 
-Date: 2026-11-20
+Date: 2026-11-30
 Branch inspected: `main`
-Working tree changes: uncommitted (no commit, push, or deploy performed)
+Repository: `buzzbuilderabdulhadi-design/ECOMmerceVOSSrepo`
+Frontend: `https://voss-two.vercel.app`
 
 ---
 
 ## A. Verdict
 
-**CODE-SIDE READY; EXTERNAL DEPLOYMENT STILL REQUIRES OWNER ACTION.**
+**LIVE DEPLOYMENT IS BLOCKED — NOT COMPLETE.**
 
-The frontend now calls the backend through same-origin Next.js API routes, so
-the browser stays on `https://voss-two.vercel.app`. Server-side route handlers
-forward to Render using `API_PROXY_TARGET`. The previous cross-domain cookie
-blocker is resolved in code.
+The credentials authenticate correctly, but Render refuses to create even free
+resources because the workspace has no payment method on file. The Cloudinary
+credentials required by production startup validation are also absent from the
+existing secure configuration. No backend service or Redis instance could be
+created, so the frontend proxy cannot be pointed at a real backend yet.
 
-Deployment still requires owner-account actions: create Render service and
-managed Redis, supply Cloudinary credentials, confirm Atlas network access, set
-Render/Vercel environment variables, commit/push, and redeploy.
+The live Vercel site currently returns **HTTP 503 `API is not configured`** for
+both `/api/v1/products` and `/api/v1/categories`, and the homepage does not
+contain real MongoDB products.
 
 ---
 
-## B. Verified checks
+## B. Credential verification
 
-| Area | Command / check | Result |
+| Provider | Result | Details |
 | --- | --- | --- |
-| Client lint | `npm run lint` | Pass |
-| Client typecheck | `npx tsc --noEmit` | Pass |
-| Client tests | `npm test` | Pass — 2 files, 20 tests |
-| Client production build | `npm run build` | Pass — 49/49 static pages |
-| Proxy E2E | `proxy-e2e.mjs` | Pass — 21 checks, `ALL CHECKS PASSED` |
-| Server lint | `npm run lint` | Pass — 0 errors, 108 warnings |
-| Server typecheck | `npx tsc --noEmit` | Pass |
-| Server tests | `npm test` | Pass — 7 files, 29 tests |
-| Server production build | `npm run build` | Pass |
+| Vercel token | Valid, sufficient for the target project | The token is scoped to Vercel project `voss` (`prj_tQAbCzG75AUrYYdRn01GEpWsu0kf`), which owns the verified domain `voss-two.vercel.app`. It can read project/env/deployment endpoints. User/team listing is unavailable, which is expected for a project-scoped token. |
+| Render token | Valid, but creation is blocked | Read endpoints succeed (`GET /v1/owners` = 200, `GET /v1/services` = 200). `POST /v1/key-value` and `POST /v1/services` both return **402 Payment information is required** even with `plan: free`. |
+| Credential file | Missing | `C:\Users\buzzb\AppData\Local\Temp\opencode\zoya-handoff\provider-tokens.txt` does not exist. The values supplied inline were used locally only. |
 
-Production build includes:
+No token value is included in this report, any source file, any commit, or any
+provider configuration written by this session.
 
-```text
-ƒ /api/uploads/[...path]
-ƒ /api/v1/[...path]
-ƒ Proxy (Middleware)
-```
+### Vercel environment state
 
-The E2E script verified status/query/method/body forwarding, cookie and header
-preservation, multiple `Set-Cookie` handling, no-store responses, no backend
-hostname leakage, uploads proxying, 5xx passthrough, OPTIONS support, and CSP
-without the backend origin.
+- Production project: `voss`
+- Root directory: `client`
+- Verified domain: `voss-two.vercel.app`
+- Environment variables: **none** (`GET /v9/projects/.../env` returned `{"envs":[]}`)
+- `NEXT_PUBLIC_API_URL` is **not** set in Vercel production.
+- `API_PROXY_TARGET` is **not** set yet because no Render backend URL exists.
+
+A local `client/.env.local` contains `NEXT_PUBLIC_API_URL`, but it is gitignored
+and is not part of the Vercel production deployment.
 
 ---
 
-## C. Changes made
+## C. Render deployment attempt
 
-### Frontend / proxy
-
-- Added `client/src/app/api/v1/[...path]/route.ts` and
-  `client/src/app/api/uploads/[...path]/route.ts`.
-- Added server-only `API_PROXY_TARGET` resolver and hardened proxy utilities in
-  `client/src/lib/apiProxyTarget.server.ts` and `client/src/lib/apiProxy.server.ts`.
-- Updated API/asset helpers to use `/api/v1` and `/api/uploads`.
-- Removed backend origin from CSP and image remote patterns.
-- Added 11 proxy unit tests; updated asset URL tests.
-- Hardened login redirects, admin role handling, `AuthContext.login()`, image
-  fallback, error boundary, mobile nav breakpoint, category breadcrumb, shop
-  sort URL sync, disabled/internal `Button` navigation, and Stripe
-  `PaymentElement` mount persistence through checkout review.
-- Validated all hardcoded category links against the existing database; no
-  navigation/footer category links needed changes.
-
-### Backend / security
-
-- Fixed production entry point to `dist/bootstrap.js`.
-- Added graceful shutdown and fatal-process handlers in `bootstrap.ts`.
-- Strengthened production config validation: database URL, HTTPS client URL,
-  Google redirect URI, cookie SameSite/Secure pairing, Redis requirement, JWT
-  TTL cap of 1 hour, and complete SMTP/Stripe credential pairs.
-- Reduced default access-token lifetime to 15 minutes.
-- Added Google OAuth state cookie and constant-time state verification.
-- Exempted `/api/health` from rate limiting.
-- Escaped transactional email HTML and stripped CRLF from subjects.
-- Added magic-byte image signature validation for JPEG/PNG/WebP uploads.
-- Added ESLint 9 flat config and fixed all lint errors.
-- Repaired media cleanup mocks and removed stray `__*.test.ts` debug artifacts.
-- Added config TTL and image-signature tests.
-
----
-
-## D. Remaining owner actions
-
-1. Create the Render Web Service:
-   - Root directory: `server`
-   - Runtime: Node 24
-   - Build: `npm ci && npx prisma generate && npm run build`
-   - Start: `npm start`
-   - Health check: `/api/health`
-   - Do not set `PORT` manually.
-2. Create/provision managed Redis and set `REDIS_URL`.
-3. Supply real Cloudinary credentials.
-4. Confirm MongoDB Atlas Network Access allows Render to connect.
-5. Set Render environment variables in `DEPLOYMENT_ENV_CHECKLIST.md` and
-   `DEPLOYMENT_RENDER_GUIDE.md`.
-6. Set Vercel `API_PROXY_TARGET=https://<render-service-name>.onrender.com`.
-7. Commit and push the working tree when ready.
-8. Redeploy Render and Vercel, then verify `/api/v1` calls from the Vercel
-   origin and no direct browser calls to `*.onrender.com`.
-
----
-
-## E. Risks / notes
-
-- Server lint passes with warnings only; most are pre-existing explicit `any`
-  and unused-variable warnings.
-- `npm install --save-dev typescript-eslint@^8.73.0 @eslint/js@^9.39.5`
-  reported npm audit findings: 19 vulnerabilities (5 moderate, 11 high, 3
-  critical). No `npm audit fix` was run.
-- External Render, Vercel, Redis, Cloudinary, and live DNS behavior were not
-  verified because no external deployment or credentials were used.
-- No custom domain was configured. The same-origin proxy removes the need for
-  `SameSite=None` for the current Vercel deployment.
-
----
-
-## F. Database / secrets safety
-
-- Existing Atlas data was queried read-only only.
-- No migrations, `db push`, seed commands, deletes, updates, or reseeding were
-  run.
-- No `.env` or `.env.local` secret values were printed, committed, or added to
-  documentation.
-- No product, category, order, user, or media records were modified.
-
----
-
-## G. Readiness summary
-
-| Area | Status |
+| Item | Result |
 | --- | --- |
-| Frontend code and tests | Ready |
-| Same-origin API proxy | Ready and E2E verified |
-| Backend code, tests, and build | Ready |
-| Production config validation | Ready |
-| Cookie architecture for current domains | Ready via proxy |
-| Redis production requirement | Managed Redis still required |
-| Cloudinary credentials | Owner must supply |
-| Render / Vercel deployment | Owner must create/configure/redeploy |
-| Commit / push / deploy | Not performed |
-| Overall | Code-side ready; deployment blocked only by owner actions |
+| Workspace access | Confirmed |
+| Free Key Value creation | Blocked — HTTP 402, payment information required |
+| Free Web Service creation | Blocked — HTTP 402, payment information required |
+| Service running | No |
+| Redis connected | No |
+| MongoDB connected via Render | Not yet testable |
+| `/api/health` | Not yet available |
+| Products / Categories API via Render | Not yet available |
+
+No Render service or datastore was created. No paid resource was requested or
+purchased.
+
+### Exact blocker
+
+Render requires a payment method on file before it will provision **any** new
+service or Key Value instance, including free-plan resources. API response:
+
+> Payment information is required to complete this request.
+
+Manual action required: add a valid payment method at
+`https://dashboard.render.com/billing`. This is a billing verification step,
+not a purchase or upgrade; free plans can then be used.
+
+---
+
+## D. Cloudinary configuration
+
+Production validation in `server/src/config/index.ts` requires all three of:
+
+- `CLOUDINARY_CLOUD_NAME`
+- `CLOUDINARY_API_KEY`
+- `CLOUDINARY_API_SECRET`
+
+Current `server/.env` has all three values empty. No real Cloudinary credentials
+were found in the repository or handoff files. No placeholder or fake values
+were deployed.
+
+Manual action required: supply real Cloudinary credentials from the Cloudinary
+Console → Dashboard → Product Environment Credentials.
+
+Until then, image uploads are blocked. Existing catalogue images are absolute
+Unsplash URLs and do not depend on Cloudinary.
+
+---
+
+## E. MongoDB Atlas — read-only verification
+
+A read-only Prisma query against the existing Atlas database configured in
+`server/.env` confirmed:
+
+| Metric | Count |
+| --- | ---: |
+| Total products | 54 |
+| Active products | 50 |
+| Featured active products | 22 |
+| Total categories | 38 |
+| Active categories | 35 |
+| Active product variants | 284 |
+
+Sample active featured products:
+
+- `Stiletto Heels` — `stiletto-heels` — `1495`
+- `Tailored Wool Blazer` — `tailored-wool-blazer` — `2450`
+- `Silk Evening Gown` — `silk-evening-gown` — `3890` (sale `3100`)
+
+No products, categories, variants, users, orders, or media records were
+created, modified, deleted, activated, or reseeded.
+
+The same Atlas connection string will be used for Render once the service can
+be created. Atlas network access for Render has **not** been changed or
+verified yet because no Render service exists from which to read the actual
+outbound IP ranges. No `0.0.0.0/0` rule was added.
+
+---
+
+## F. Live Vercel checks
+
+| Check | Result |
+| --- | --- |
+| `GET https://voss-two.vercel.app/` | HTTP 200 |
+| Homepage contains real MongoDB products | No — no real product names found in rendered HTML |
+| `GET /api/v1/products?limit=3` | HTTP 503 — `{"success":false,"error":"API is not configured"}` |
+| `GET /api/v1/categories` | HTTP 503 — `{"success":false,"error":"API is not configured"}` |
+| Browser calls stay on Vercel origin | Yes — proxy routes are same-origin; no backend hostname in frontend config |
+| Cookies associated with Vercel domain | Architecture is correct; live auth test blocked because backend is unavailable |
+| CSRF protection | Still enabled in backend code; live test blocked because backend is unavailable |
+| Cart / wishlist / checkout live flows | Blocked — backend unavailable and payment/SMTP credentials absent |
+
+---
+
+## G. What is already correct in code
+
+- Same-origin Next.js proxy routes exist for `/api/v1/[...path]` and
+  `/api/uploads/[...path]`.
+- `API_PROXY_TARGET` is server-only and is validated before use.
+- CSP and Next.js image configuration contain no Render backend origin.
+- Backend production build/start commands are configured for Render:
+  - Build: `npm ci && npx prisma generate && npm run build`
+  - Start: `npm start`
+  - Root directory: `server`
+  - Health check: `/api/health`
+- Local read-only Atlas verification confirms the intended catalogue data is
+  present and active.
+
+---
+
+## H. Remaining work after the blockers are removed
+
+1. Create Render Key Value (free) and capture its internal Redis URL.
+2. Create Render Web Service (free) from `main`, root `server`.
+3. Set Render environment variables from the existing secure configuration:
+   `MONGODB_URI`, `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`,
+   `CLIENT_URL=https://voss-two.vercel.app`, Cloudinary credentials, Redis URL,
+   secure cookie settings, and Google redirect URI.
+4. Verify Render build, startup, `/api/health`, Mongo, Redis, products, and
+   categories.
+5. Read the service's actual outbound IP ranges and, if Atlas blocks them,
+   prepare the precise CIDR allowlist entries — never `0.0.0.0/0`.
+6. Set Vercel `API_PROXY_TARGET` to the exact Render origin as a private
+   server-side variable.
+7. Trigger a fresh Vercel production deployment.
+8. Verify the full live flow: Atlas → Render → Vercel proxy → frontend,
+   including featured products, shop, detail pages, categories, images, search,
+   variants, auth, cart, wishlist, and checkout validation.
+9. Test payment integration only in test/sandbox mode with credentials supplied
+   by the owner. Never charge a real card.
+
+---
+
+## I. Exact manual actions needed now
+
+1. **Render billing:** add a payment method in the Render workspace so free
+   resources can be provisioned. Do not upgrade the plan or purchase anything.
+2. **Cloudinary:** provide the cloud name, API key, and API secret for image
+   uploads.
+3. **Credential file (optional but requested):** create
+   `C:\Users\buzzb\AppData\Local\Temp\opencode\zoya-handoff\provider-tokens.txt`
+   with `VERCEL_TOKEN` and `RENDER_API_KEY` if file-based credential reading is
+   required. Do not commit it.
+4. **Atlas network access:** no action yet. After the Render service exists, its
+   actual outbound ranges will be read from the Render API and exact CIDRs will
+   be provided.
+
+After these are supplied, deployment and live verification can resume without
+further owner interaction unless a provider requires browser authorization.
+
+---
+
+## J. Safety log
+
+- No token value was printed, copied into source, committed, or added to this
+  report.
+- No `.env` / `.env.local` secret values were printed or committed.
+- No production database record was modified.
+- No force-push was performed.
+- No paid or upgraded Render resource was purchased.
